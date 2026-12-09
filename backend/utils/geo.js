@@ -1,15 +1,16 @@
-const EARTH_RADIUS_KM = 6371;
+export const EARTH_RADIUS_KM = 6371.0088; // IUGG mean Earth radius
 
-export function haversineDistanceKm(lat1, lon1, lat2, lon2) {
-  const dLat = degToRad(lat2 - lat1);
-  const dLon = degToRad(lon2 - lon1);
+const toRad = (deg) => (deg * Math.PI) / 180;
+
+/**
+ * Great-circle ("as the crow flies") distance in kilometres between two WGS-84 points.
+ * This is a lower bound on road distance, not a road distance.
+ */
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
   const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(degToRad(lat1)) * Math.cos(degToRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return EARTH_RADIUS_KM * c;
-}
-
-function degToRad(deg) {
-  return deg * (Math.PI / 180);
+    Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  // Clamp guards against a > 1 from floating-point error for antipodal points.
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(a)));
 }

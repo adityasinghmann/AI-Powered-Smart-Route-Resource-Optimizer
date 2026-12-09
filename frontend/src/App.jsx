@@ -1,76 +1,112 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import OptimizerForm from './components/OptimizerForm';
 import RouteMap from './components/RouteMap';
-import { API_BASE_URL, fetchVehicles, optimizeRoute, simulateTraffic } from './services/api';
+import ResultsPanel from './components/ResultsPanel';
+import LiveUpdates from './components/LiveUpdates';
+import { API_BASE_URL, optimizeRoute, simulateTraffic } from './services/api';
+import { useEventStream } from './hooks/useEventStream';
+
+const EVENT_NAMES = ['route-optimized', 'traffic-simulated'];
+let eventKey = 0;
+
+function describe(name, data) {
+  if (name === 'route-optimized') {
+    return `Plan ${data.routeId.slice(6, 14)} computed: ${data.stopsServed}/${data.stopsTotal} stops, ${data.totalDistanceKm} km${data.feasible ? '' : ' (constraints violated)'}`;
+  }
+  return `Simulated traffic ×${data.trafficFactor}, weather ×${data.weatherFactor} on ${data.routeId.slice(6, 14)}: ${data.allDeadlinesMet ? 'deadlines met' : 'deadline at risk'}`;
+}
 
 export default function App() {
-  const [vehicles, setVehicles] = useState([]);
-  const [result, setResult] = useState(null);
+  const [plan, setPlan] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
   const [updates, setUpdates] = useState([]);
-  const [error, setError] = useState('');
+  const [simulation, setSimulation] = useState(null);
+  const [simulating, setSimulating] = useState(false);
+  const abortRef = useRef(null);
+  const planIdRef = useRef(null);
 
-  useEffect(() => {
-    fetchVehicles().then(setVehicles).catch((err) => setError(err.message));
-
-    const events = new EventSource(`${API_BASE_URL}/events`);
-    events.addEventListener('route-updated', (event) => {
-      const payload = JSON.parse(event.data);
-      setUpdates((prev) => [payload, ...prev].slice(0, 5));
-    });
-
-    return () => {
-      events.close();
-    };
+  const onEvent = useCallback((name, data) => {
+    eventKey += 1;
+    setUpdates((prev) => [{ key: eventKey, at: Date.now(), text: describe(name, data) }, ...prev].slice(0, 8));
   }, []);
+  const streamStatus = useEventStream(`${API_BASE_URL}/events`, EVENT_NAMES, onEvent);
 
   const handleOptimize = async (payload) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError(null);
     try {
-      setError('');
-      const data = await optimizeRoute(payload);
-      setResult(data);
+      const result = await optimizeRoute(payload, controller.signal);
+      planIdRef.current = result.id;
+      setPlan(result);
+      setSimulation(null);
     } catch (err) {
-      setError(err.message);
+      if (err.name !== 'AbortError') setError(err);
+    } finally {
+      if (abortRef.current === controller) {
+        setLoading(false);
+        abortRef.current = null;
+      }
     }
   };
 
-  const handleSimulate = async (payload) => {
+  const handleSimulate = async (factors) => {
+    if (!plan) return;
+    setSimulating(true);
+    setError(null);
+    const routeId = plan.id;
     try {
-      setError('');
-      await simulateTraffic(payload);
+      const result = await simulateTraffic({ routeId, ...factors });
+      // Ignore a late answer for a plan that has since been replaced.
+      if (planIdRef.current === routeId) setSimulation(result);
     } catch (err) {
-      setError(err.message);
+      setError(err);
+    } finally {
+      setSimulating(false);
     }
   };
 
   return (
     <div className="app-shell">
-      <h1>AI-Powered Smart Route & Resource Optimizer</h1>
-      {error && <div className="error-message">{error}</div>}
+      <header className="app-header">
+        <h1>Smart Route &amp; Resource Optimizer</h1>
+        <p className="muted">
+          Capacitated multi-vehicle routing with heuristic search (regret insertion, local search, large-neighbourhood
+          search, optional ant colony optimization).
+        </p>
+      </header>
+
+      {error && (
+        <div className="error-message" role="alert">
+          <strong>{error.message}</strong>
+          {Array.isArray(error.details) && (
+            <ul>
+              {error.details.map((d) => (
+                <li key={`${d.path}-${d.message}`}>
+                  <code>{d.path}</code> {d.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       <div className="app-grid">
-        <OptimizerForm vehicles={vehicles} onOptimize={handleOptimize} onSimulateTraffic={handleSimulate} />
+        <OptimizerForm loading={loading} onOptimize={handleOptimize} onCancel={() => abortRef.current?.abort()} />
         <div className="result-column">
-          <RouteMap routeOrder={result?.routeOrder} />
-          <section className="panel">
-            <h2>Optimization Metrics</h2>
-            <p>Total Stops: {result?.routeOrder?.length || 0}</p>
-            <p>Best Tour Length: {result?.tsp?.bestLength?.toFixed?.(2) || '-'}</p>
-            {result?.estimated?.map((item) => (
-              <div key={item.vehicle.name} className="metric-card">
-                <p className="metric-title">{item.vehicle.name}</p>
-                <p>ETA (h): {item.etaHours.toFixed(2)}</p>
-                <p>Fuel Cost: ${item.fuelCost.toFixed(2)}</p>
-                <p>Stops: {item.stops.map((s) => s.id).join(' -> ') || 'None'}</p>
-              </div>
-            ))}
-          </section>
-          <section className="panel">
-            <h2>Real-Time Updates</h2>
-            {updates.length === 0 ? (
-              <p>No updates yet.</p>
-            ) : (
-              updates.map((u, index) => <p key={index}>{u.type} @ {u.timestamp || u.generatedAt}</p>)
-            )}
-          </section>
+          <RouteMap plan={plan} />
+          <ResultsPanel plan={plan} />
+          <LiveUpdates
+            status={streamStatus}
+            updates={updates}
+            plan={plan}
+            simulation={simulation}
+            simulating={simulating || loading}
+            onSimulate={handleSimulate}
+          />
         </div>
       </div>
     </div>

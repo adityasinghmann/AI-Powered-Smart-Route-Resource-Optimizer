@@ -1,57 +1,51 @@
-export class MinHeapPriorityQueue {
-  constructor() {
-    this.heap = [];
+/**
+ * Binary min-heap keyed by numeric priority.
+ * push / pop: O(log n); peek / size: O(1).
+ * Duplicate items are allowed (Dijkstra uses "lazy deletion" and skips stale entries).
+ */
+export class MinHeap {
+  #heap = [];
+
+  get size() {
+    return this.#heap.length;
   }
 
-  size() {
-    return this.heap.length;
+  peek() {
+    return this.#heap[0] ?? null;
   }
 
   push(item, priority) {
-    this.heap.push({ item, priority });
-    this.#bubbleUp(this.heap.length - 1);
+    if (Number.isNaN(priority)) throw new TypeError('priority must be a number');
+    const heap = this.#heap;
+    heap.push({ item, priority });
+    let i = heap.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].priority <= heap[i].priority) break;
+      [heap[parent], heap[i]] = [heap[i], heap[parent]];
+      i = parent;
+    }
   }
 
   pop() {
-    if (this.heap.length === 0) return null;
-    const top = this.heap[0];
-    const last = this.heap.pop();
-
-    if (this.heap.length > 0) {
-      this.heap[0] = last;
-      this.#bubbleDown(0);
+    const heap = this.#heap;
+    if (heap.length === 0) return null;
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < heap.length && heap[l].priority < heap[smallest].priority) smallest = l;
+        if (r < heap.length && heap[r].priority < heap[smallest].priority) smallest = r;
+        if (smallest === i) break;
+        [heap[smallest], heap[i]] = [heap[i], heap[smallest]];
+        i = smallest;
+      }
     }
-
     return top;
-  }
-
-  #bubbleUp(index) {
-    while (index > 0) {
-      const parentIndex = Math.floor((index - 1) / 2);
-      if (this.heap[parentIndex].priority <= this.heap[index].priority) break;
-      [this.heap[parentIndex], this.heap[index]] = [this.heap[index], this.heap[parentIndex]];
-      index = parentIndex;
-    }
-  }
-
-  #bubbleDown(index) {
-    const length = this.heap.length;
-    while (true) {
-      let smallest = index;
-      const left = index * 2 + 1;
-      const right = index * 2 + 2;
-
-      if (left < length && this.heap[left].priority < this.heap[smallest].priority) {
-        smallest = left;
-      }
-
-      if (right < length && this.heap[right].priority < this.heap[smallest].priority) {
-        smallest = right;
-      }
-
-      if (smallest === index) break;
-      [this.heap[smallest], this.heap[index]] = [this.heap[index], this.heap[smallest]];
-      index = smallest;
-    }
   }
 }
