@@ -1,15 +1,19 @@
 {
   "name": "smart-route-optimizer-backend",
   "version": "1.0.0",
-  "description": "AI-powered smart route and resource optimizer backend",
+  "description": "Route and fleet optimizer API (CVRP heuristics: regret insertion, local search, LNS, optional ACO)",
   "main": "server.js",
   "type": "module",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test tests/algorithms.test.js"
+    "test": "node --test",
+    "bench": "node --expose-gc bench/benchmark.js"
   },
   "dependencies": {
     "express": "^5.2.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

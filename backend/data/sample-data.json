@@ -1,18 +1,18 @@
 {
   "locations": [
-    { "id": "WH", "name": "Warehouse", "lat": 37.7749, "lng": -122.4194, "demand": 0 },
-    { "id": "C1", "name": "Client 1", "lat": 37.7849, "lng": -122.4094, "demand": 3 },
-    { "id": "C2", "name": "Client 2", "lat": 37.7649, "lng": -122.4294, "demand": 4 },
-    { "id": "C3", "name": "Client 3", "lat": 37.7549, "lng": -122.4394, "demand": 2 },
-    { "id": "C4", "name": "Client 4", "lat": 37.7449, "lng": -122.4494, "demand": 5 }
+    { "id": "WH", "name": "Warehouse", "lat": 37.7749, "lng": -122.4194 },
+    { "id": "C1", "name": "Mission Bakery", "lat": 37.7599, "lng": -122.4148, "demand": 3 },
+    { "id": "C2", "name": "Castro Pharmacy", "lat": 37.7609, "lng": -122.435, "demand": 2 },
+    { "id": "C3", "name": "Haight Books", "lat": 37.7692, "lng": -122.4481, "demand": 4 },
+    { "id": "C4", "name": "Marina Deli", "lat": 37.8037, "lng": -122.4368, "demand": 3 },
+    { "id": "C5", "name": "SoMa Office", "lat": 37.7785, "lng": -122.3971, "demand": 5 }
   ],
   "vehicles": [
-    { "name": "Van-A", "capacity": 10, "speedKph": 45, "fuelCostPerKm": 0.18 },
-    { "name": "Truck-B", "capacity": 15, "speedKph": 35, "fuelCostPerKm": 0.25 }
+    { "name": "Van-A", "capacity": 10, "speedKph": 30, "fuelCostPerKm": 0.18 },
+    { "name": "Truck-B", "capacity": 15, "speedKph": 25, "fuelCostPerKm": 0.25 }
   ],
-  "constraints": {
-    "deadlineHours": 3
-  },
+  "constraints": { "deadlineHours": 2, "serviceMinutes": 5 },
   "trafficFactor": 1.1,
-  "weatherFactor": 1.05
+  "weatherFactor": 1.05,
+  "options": { "objective": "distance", "algorithm": "local-search", "seed": 42 }
 }
