@@ -3,17 +3,29 @@ import { config as defaultConfig } from './config.js';
 import { createControllers } from './controllers/routeController.js';
 import { RouteStore } from './services/routeStore.js';
 import { JobRunner } from './services/jobRunner.js';
+import { OsrmClient } from './services/osrmClient.js';
+import { createRoutingService } from './services/routingService.js';
 import { EventHub } from './utils/events.js';
 import { cors, securityHeaders } from './middlewares/security.js';
 import { rateLimit } from './middlewares/rateLimit.js';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
 
-/** Builds the Express app without listening, so tests can drive it on an ephemeral port. */
-export function createApp(config = defaultConfig) {
+/**
+ * Builds the Express app without listening, so tests can drive it on an ephemeral port.
+ * `fetchImpl` lets tests replace the OSRM HTTP calls with a fake server.
+ */
+export function createApp(config = defaultConfig, { fetchImpl } = {}) {
   const store = new RouteStore(config.routeStore);
   const hub = new EventHub(config.sse);
   const runner = new JobRunner(config.optimizer);
-  const c = createControllers({ store, hub, runner });
+  const osrmConfig = config.osrm ?? defaultConfig.osrm;
+  const osrm = osrmConfig.enabled ? new OsrmClient(osrmConfig, { fetchImpl }) : null;
+  const routing = createRoutingService({
+    osrm,
+    maxGeometryRequests: osrmConfig.maxGeometryRequests,
+    fallbackToStraightLine: osrmConfig.fallbackToStraightLine
+  });
+  const c = createControllers({ store, hub, runner, routing });
 
   const app = express();
   app.disable('x-powered-by');
@@ -34,7 +46,7 @@ export function createApp(config = defaultConfig) {
   app.use(notFound);
   app.use(errorHandler);
 
-  return { app, store, hub, runner };
+  return { app, store, hub, runner, osrm };
 }
 
 function requestLogger(req, res, next) {

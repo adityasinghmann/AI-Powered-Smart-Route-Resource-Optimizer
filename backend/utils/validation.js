@@ -9,6 +9,7 @@ export const DEFAULT_VEHICLES = Object.freeze([
 export const FACTOR_RANGE = Object.freeze({ min: 0.5, max: 5 });
 const OBJECTIVES = ['distance', 'cost'];
 const ALGORITHMS = ['local-search', 'aco'];
+export const DISTANCE_MODELS = ['straight-line', 'osrm'];
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -128,6 +129,8 @@ export function validateOptimizeRequest(body) {
   const objective = c.oneOf(options.objective, 'options.objective', OBJECTIVES, 'distance');
   const algorithm = c.oneOf(options.algorithm, 'options.algorithm', ALGORITHMS, 'local-search');
   const seed = c.number(options.seed, 'options.seed', { required: false, fallback: 42, integer: true, min: 0, max: 2 ** 32 - 1 });
+  // "osrm" = real road distances from the OSRM routing engine; ignored (road-network mode) when `roads` is given.
+  const distanceModel = c.oneOf(options.distanceModel, 'options.distanceModel', DISTANCE_MODELS, 'straight-line');
 
   // --- optional road network
   let roads = null;
@@ -150,10 +153,12 @@ export function validateOptimizeRequest(body) {
     }
   }
 
+  if (roads && distanceModel === 'osrm') c.fail('options.distanceModel', '"osrm" cannot be combined with "roads"; omit one of them');
+
   if (c.errors.length) throw new HttpError(400, 'Invalid optimization request', c.errors);
   for (const loc of locations) if (loc.id === depotId) loc.demand = 0; // the depot is not a delivery
 
-  return { locations, depotId, vehicles, roads, deadlineHours, serviceMinutes, trafficFactor, weatherFactor, objective, algorithm, seed };
+  return { locations, depotId, vehicles, roads, deadlineHours, serviceMinutes, trafficFactor, weatherFactor, objective, algorithm, seed, distanceModel };
 }
 
 export function validateSimulationRequest(body) {

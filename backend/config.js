@@ -45,5 +45,29 @@ export const config = Object.freeze({
   sse: Object.freeze({
     heartbeatMs: int('SSE_HEARTBEAT_MS', 25_000),
     maxClients: int('SSE_MAX_CLIENTS', 100)
+  }),
+
+  /**
+   * Road routing via OSRM. Defaults use the free public demo server, which is fine for personal projects and
+   * demos only (no SLA, no heavy use, identifying User-Agent required). Self-host OSRM for anything more.
+   */
+  osrm: Object.freeze({
+    enabled: process.env.OSRM_ENABLED !== 'false',
+    baseUrl: (process.env.OSRM_BASE_URL || 'https://router.project-osrm.org').replace(/\/+$/, ''),
+    profile: process.env.OSRM_PROFILE || 'driving',
+    userAgent:
+      process.env.OSRM_USER_AGENT ||
+      'SmartRouteOptimizer/1.0 (+https://github.com/adityasinghmann/AI-Powered-Smart-Route-Resource-Optimizer)',
+    timeoutMs: int('OSRM_TIMEOUT_MS', 8000),
+    /** Minimum gap between request starts, process-wide (be polite to the shared demo server). */
+    minIntervalMs: int('OSRM_MIN_INTERVAL_MS', 1000),
+    maxTableLocations: int('OSRM_MAX_TABLE_LOCATIONS', 100),
+    maxRouteWaypoints: int('OSRM_MAX_ROUTE_WAYPOINTS', 100),
+    /** Cap on /route requests per plan (one per used vehicle, more for very long routes). */
+    maxGeometryRequests: int('OSRM_MAX_GEOMETRY_REQUESTS', 10),
+    /** If OSRM fails: true = plan with straight-line distances and say so; false = respond 502. */
+    fallbackToStraightLine: process.env.OSRM_FALLBACK !== 'false',
+    cacheSize: int('OSRM_CACHE_SIZE', 100),
+    cacheTtlMs: int('OSRM_CACHE_TTL_MS', 6 * 60 * 60 * 1000)
   })
 });

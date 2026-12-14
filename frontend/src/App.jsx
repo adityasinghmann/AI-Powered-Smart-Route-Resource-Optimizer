@@ -75,7 +75,7 @@ export default function App() {
         <h1>Smart Route &amp; Resource Optimizer</h1>
         <p className="muted">
           Capacitated multi-vehicle routing with heuristic search (regret insertion, local search, large-neighbourhood
-          search, optional ant colony optimization).
+          search, optional ant colony optimization) over real road distances from OSRM.
         </p>
       </header>
 

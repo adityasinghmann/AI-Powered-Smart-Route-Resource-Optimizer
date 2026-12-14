@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { vehicleColor } from '../lib/format';
 
 const DEFAULT_VIEW = [[37.7749, -122.4194], 12];
+const OSRM_ATTRIBUTION = 'Routes: <a href="https://project-osrm.org">OSRM</a>';
 
 /** Leaflet is driven imperatively; React only owns the container div. */
 export default function RouteMap({ plan }) {
@@ -34,6 +35,9 @@ export default function RouteMap({ plan }) {
     const layer = layerRef.current;
     if (!map || !layer) return;
     layer.clearLayers();
+    // OSRM's usage policy asks for credit wherever its routes are shown.
+    map.attributionControl.removeAttribution(OSRM_ATTRIBUTION);
+    if (plan?.assumptions?.distanceModel === 'osrm') map.attributionControl.addAttribution(OSRM_ATTRIBUTION);
     if (!plan) {
       map.setView(...DEFAULT_VIEW);
       return;

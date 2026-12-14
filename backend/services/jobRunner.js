@@ -21,12 +21,17 @@ export class JobRunner {
     return this.#active.size;
   }
 
-  async run(input) {
-    const { maxConcurrentJobs, jobTimeoutMs, searchTimeLimitMs, useWorkerThreads } = this.#options;
+  /** Throws the same 503 that run() would, so callers can fail fast before slow work (e.g. OSRM calls). */
+  assertCapacity() {
     if (this.#shuttingDown) throw new HttpError(503, 'Server is shutting down, retry shortly', { retryAfterSeconds: 5 });
-    if (this.#active.size >= maxConcurrentJobs) {
+    if (this.#active.size >= this.#options.maxConcurrentJobs) {
       throw new HttpError(503, 'Optimizer is busy, retry shortly', { retryAfterSeconds: 2 });
     }
+  }
+
+  async run(input) {
+    const { jobTimeoutMs, searchTimeLimitMs, useWorkerThreads } = this.#options;
+    this.assertCapacity();
     if (!useWorkerThreads) return planRoutes(input, { searchTimeLimitMs });
 
     const worker = new Worker(WORKER_URL, { workerData: { input, options: { searchTimeLimitMs } } });

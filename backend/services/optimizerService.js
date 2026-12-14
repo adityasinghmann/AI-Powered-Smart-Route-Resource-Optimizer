@@ -2,6 +2,14 @@ import { buildDistanceMatrix } from './algorithms/distanceMatrix.js';
 import { solveVrp } from './algorithms/vrp.js';
 import { evaluateRoute } from './algorithms/metrics.js';
 
+const DISTANCE_NOTES = {
+  'straight-line': 'Distances are great-circle (straight-line) estimates, not road distances.',
+  'road-network': 'Distances are shortest paths over the supplied road segments.',
+  osrm:
+    'Distances are OpenStreetMap driving distances from the OSRM routing engine (mean of both directions). ' +
+    "Travel times still use each vehicle's speed."
+};
+
 const round = (x, digits = 3) => (Number.isFinite(x) ? Number(x.toFixed(digits)) : null);
 
 /**
@@ -17,7 +25,7 @@ export function planRoutes(input, { searchTimeLimitMs = 2000 } = {}) {
   const demands = locations.map((l, i) => (i === depot ? 0 : l.demand));
   const stops = locations.map((_, i) => i).filter((i) => i !== depot);
 
-  const { matrix, mode, pathBetween } = buildDistanceMatrix(locations, roads);
+  const { matrix, mode, pathBetween } = buildDistanceMatrix(locations, roads, input.precomputedMatrix ?? null);
   const solution = solveVrp({
     D: matrix,
     depot,
@@ -51,10 +59,7 @@ export function planRoutes(input, { searchTimeLimitMs = 2000 } = {}) {
     unassigned,
     assumptions: {
       distanceModel: mode,
-      distanceNote:
-        mode === 'straight-line'
-          ? 'Distances are great-circle (straight-line) estimates, not road distances.'
-          : 'Distances are shortest paths over the supplied road segments.',
+      distanceNote: DISTANCE_NOTES[mode],
       trafficFactor: input.trafficFactor,
       weatherFactor: input.weatherFactor,
       timeFactor: round(timeFactor, 4),

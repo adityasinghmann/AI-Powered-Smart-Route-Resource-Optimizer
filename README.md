@@ -15,7 +15,7 @@ and draws every vehicle's route on a map.
 ## Contents
 [Features](#features) · [Architecture](#architecture) · [Tech stack](#technology-stack) · [Algorithms](#algorithms) ·
 [Objectives & constraints](#optimization-objective-and-constraints) · [API](#api) · [Install & run](#installation) ·
-[Testing](#testing) · [Benchmarks](#benchmarks) · [Design decisions](#design-decisions-and-trade-offs) ·
+[Road routing (OSRM)](#road-routing-osrm) · [Testing](#testing) · [Benchmarks](#benchmarks) · [Design decisions](#design-decisions-and-trade-offs) ·
 [Deployment](#deployment) · [Limitations](#known-limitations)
 
 ## Features
@@ -23,7 +23,10 @@ and draws every vehicle's route on a map.
 - No stop is ever silently dropped: stops that cannot be served are listed with a reason
   (too heavy for any vehicle, not enough fleet capacity, unreachable on the road network).
 - Deadline (latest arrival) and per-stop service time; late stops are flagged, and the plan is marked infeasible.
-- Two distance models: **straight-line** (great-circle; default) or the shortest path over **road segments you supply**.
+- Three distance models: **real road distances from OSRM** (OpenStreetMap; the UI default), **straight-line**
+  (great-circle; the API default, works offline), or the shortest path over **road segments you supply**.
+- With OSRM, each vehicle's route is drawn **along actual streets**, with OSRM's free-flow drive time per route.
+  If OSRM is unreachable the plan falls back to straight-line distances and says why.
 - Traffic/weather **multipliers on travel time** (user-supplied simulation, not live data) and a *what-if* endpoint
   that re-times a stored plan, keeping its stop order, under new conditions.
 - Reproducible results for a given seed whenever the search completes its iterations (`solver.deterministic`);
@@ -47,7 +50,8 @@ flowchart LR
     C --> V[validation.js]
     C --> J[JobRunner<br/>concurrency cap + timeout]
     J -- worker_threads --> W[optimizerWorker → planRoutes]
-    W --> DM[distanceMatrix<br/>haversine / Dijkstra]
+    C --> RS[routingService<br/>OSRM table + route geometry] -- HTTPS --> O[(OSRM server)]
+    W --> DM[distanceMatrix<br/>haversine / Dijkstra / OSRM]
     W --> S[vrp.js<br/>regret insertion · local search · LNS · ACO]
     W --> MT[metrics.js]
     C --> ST[(RouteStore<br/>LRU + TTL, in memory)]
@@ -58,13 +62,16 @@ flowchart LR
 **Request lifecycle (`POST /optimize-route`)**
 1. Express middleware adds security headers, applies CORS, rate-limits per IP, then parses JSON (256 kB limit).
 2. `validation.js` normalises the request or returns **400** with every field error at once.
-3. `JobRunner` rejects with **503** if too many jobs are running; otherwise it starts a **worker thread**
+3. If `options.distanceModel` is `"osrm"`, `routingService` fetches the road-distance matrix from OSRM (one `/table`
+   request) on the main thread, so the solver in the worker stays pure and offline.
+4. `JobRunner` rejects with **503** if too many jobs are running; otherwise it starts a **worker thread**
    (killed with **504** if it exceeds `JOB_TIMEOUT_MS`).
-4. In the worker, `planRoutes` builds the n×n distance matrix and runs `solveVrp`. `evaluateRoute` then computes
+5. In the worker, `planRoutes` builds the n×n distance matrix and runs `solveVrp`. `evaluateRoute` then computes
    km, ETAs, fuel, load, and deadline status, and route paths are expanded for the map.
-5. The controller assigns an id, stores the plan in the bounded `RouteStore`, broadcasts a small `route-optimized`
+6. With OSRM, each used vehicle's path is replaced by OSRM road geometry (one `/route` request per vehicle).
+7. The controller assigns an id, stores the plan in the bounded `RouteStore`, broadcasts a small `route-optimized`
    SSE event, and replies **201** with `Location: /routes/:id`.
-6. The browser draws one coloured polyline per vehicle, with numbered stops (numbers match the list), the depot, and
+8. The browser draws one coloured polyline per vehicle, with numbered stops (numbers match the list), the depot, and
    unassigned stops as dashed red rings.
 
 ### Project structure
@@ -78,6 +85,8 @@ backend/
   services/
     optimizerService.js  planRoutes() (pure) and reevaluatePlan()
     jobRunner.js         worker-thread execution, timeout, concurrency cap
+    osrmClient.js        OSRM HTTP client: table + route, throttle, LRU cache, timeouts, User-Agent
+    routingService.js    OSRM distances before the solve, road geometry after it, fallback rules
     optimizerWorker.js   worker entry point
     routeStore.js        LRU + TTL in-memory store
     algorithms/          priorityQueue, dijkstra, distanceMatrix, tsp, vrp, metrics
@@ -103,6 +112,7 @@ frontend/
 | Storage | in-memory LRU + TTL `Map` | no persistence requirement; bounded memory |
 | Frontend | React 18, Vite 8 | small SPA; fast build |
 | Map | Leaflet 1.9 + OpenStreetMap tiles | free, no API key; used directly (no wrapper library) |
+| Road routing | OSRM HTTP API (public demo server by default) | free, no API key; built-in `fetch`, no SDK |
 | Styling | plain CSS | no framework needed |
 | Tests | `node:test` (backend and frontend logic) | zero test dependencies |
 
@@ -202,7 +212,8 @@ Base URL: `http://localhost:5000`. Errors are always JSON: `{ "message": "...", 
   "constraints": { "deadlineHours": 2, "serviceMinutes": 5 },   // both optional
   "trafficFactor": 1.1, "weatherFactor": 1.05,                  // optional, 0.5–5, default 1
   "roads": [ { "from": "WH", "to": "C1", "km": 2.4 } ],         // optional, ≤ 5000; km defaults to straight-line
-  "options": { "objective": "distance", "algorithm": "local-search", "seed": 42 }
+  "options": { "objective": "distance", "algorithm": "local-search", "seed": 42,
+               "distanceModel": "osrm" }   // "straight-line" (default) | "osrm"; "osrm" cannot be combined with "roads"
 }
 ```
 Response (abridged):
@@ -255,10 +266,54 @@ Set `VITE_API_BASE_URL` if the API isn't on `http://localhost:5000`.
 | `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | 30 / 60 000 | per-IP limit for POST endpoints (0 disables) |
 | `SSE_MAX_CLIENTS` / `SSE_HEARTBEAT_MS` | 100 / 25 000 | event-stream bounds |
 | `LOG_REQUESTS` | true | one log line per request |
+| `OSRM_ENABLED` | true | `false` turns road routing off (requests for `osrm` then fall back) |
+| `OSRM_BASE_URL` | `https://router.project-osrm.org` | OSRM server; point at your own for real use |
+| `OSRM_PROFILE` | driving | OSRM profile (the public demo server only serves driving) |
+| `OSRM_USER_AGENT` | `SmartRouteOptimizer/1.0 (+repo URL)` | identifies the app, as the demo server's policy requires |
+| `OSRM_TIMEOUT_MS` | 8000 | per-request timeout |
+| `OSRM_MIN_INTERVAL_MS` | 1000 | minimum gap between OSRM requests, process-wide |
+| `OSRM_MAX_TABLE_LOCATIONS` | 100 | larger requests use straight-line distances |
+| `OSRM_MAX_ROUTE_WAYPOINTS` | 100 | longer routes are split into several `/route` requests |
+| `OSRM_MAX_GEOMETRY_REQUESTS` | 10 | `/route` requests per plan; further routes are drawn straight |
+| `OSRM_FALLBACK` | true | `false` = answer **502** instead of falling back when OSRM fails |
+| `OSRM_CACHE_SIZE` / `OSRM_CACHE_TTL_MS` | 100 / 21 600 000 | cached OSRM responses (re-runs cost no requests) |
+
+## Road routing (OSRM)
+[OSRM](https://project-osrm.org) (Open Source Routing Machine) computes shortest driving routes over OpenStreetMap
+data. The backend uses two of its services:
+
+| Service | When | Used for |
+|---|---|---|
+| `GET /table/v1/driving/{coords}?annotations=distance` | once, before solving | n×n road-distance matrix (km) fed to the solver |
+| `GET /route/v1/driving/{coords}?overview=full&geometries=geojson` | once per used vehicle, after solving | street-following polyline + OSRM drive time |
+
+- **Directional distances:** OSRM distances differ by direction (one-way streets). The solver's 2-opt / or-opt moves
+  assume symmetric distances, so the matrix uses the mean of both directions (or the routable one, if only one is).
+- **Time model unchanged:** travel time is still `km ÷ vehicle speed × traffic × weather`, so vehicle speeds and the
+  what-if simulation keep working. OSRM's own free-flow drive time is shown per route for comparison.
+- **Unroutable points** (no road connection, e.g. on an island) are reported as unassigned stops.
+- **Failure handling:** a timeout, HTTP 429, network error or more than 100 locations makes the plan fall back to
+  straight-line distances; `assumptions.routingFallbackReason` and the UI say why. Set `OSRM_FALLBACK=false` to get
+  **502** instead.
+- **Being a good citizen of the free demo server:** the backend (never the browser) calls OSRM, with an identifying
+  `User-Agent`, at most one request per second, cached results, and a per-plan request cap. Credit for OSRM and
+  OpenStreetMap is shown on the map and in the results, as its usage policy asks.
+
+**Usage terms.** `router.project-osrm.org` is a free demo: fine for **personal projects and demos**, but it has
+no uptime guarantee, forbids heavy use, and access can be withdrawn at any time. For anything more, self-host OSRM:
+```bash
+# example: India extract, MLD pipeline (needs several GB of RAM for large regions)
+wget https://download.geofabrik.de/asia/india-latest.osm.pbf
+docker run -t -v "${PWD}:/data" ghcr.io/project-osrm/osrm-backend osrm-extract -p /opt/car.lua /data/india-latest.osm.pbf
+docker run -t -v "${PWD}:/data" ghcr.io/project-osrm/osrm-backend osrm-partition /data/india-latest.osrm
+docker run -t -v "${PWD}:/data" ghcr.io/project-osrm/osrm-backend osrm-customize /data/india-latest.osrm
+docker run -t -i -p 5001:5000 -v "${PWD}:/data" ghcr.io/project-osrm/osrm-backend osrm-routed --algorithm mld /data/india-latest.osrm
+OSRM_BASE_URL=http://localhost:5001 OSRM_MIN_INTERVAL_MS=0 npm start   # port 5001: the API itself uses 5000
+```
 
 ## Testing
 ```bash
-cd backend && npm test     # 63 tests
+cd backend && npm test     # 74 tests (OSRM is replaced by a fake server: no network needed)
 cd frontend && npm test    # 5 tests (input parsing/validation, formatting)
 cd frontend && npm run build
 cd backend && npm run bench   # benchmarks (≈ 1–2 min); add --quick for a subset
@@ -274,6 +329,8 @@ assumptions:
 - Metrics computed by hand: distance, ETA, service time, fuel, deadline.
 - HTTP integration on a real server: 201/400/404/413/429/503/504, the `Location` header, malformed JSON, road mode,
   simulation, SSE delivery and **SSE disconnect cleanup**, and `/health` responsiveness during a 300-stop solve.
+- OSRM against a fake OSRM server: unit conversion, `lng,lat` order, User-Agent, caching, request spacing, route
+  chunking, error mapping (429, error codes, network, non-JSON), fallback vs 502, unroutable stops, request budget.
 
 ## Benchmarks
 Machine: 2 vCPU Intel Xeon @ 2.10 GHz, Node 22.23.5. Synthetic instances: random points in a ~30 km square with demand
@@ -383,8 +440,10 @@ Designed for a small VM (1 vCPU / 512 MB): the API measured ~74 MB RSS, and each
 5. Keep **one** backend instance, or use sticky sessions: plans, rate limits and SSE clients live in process memory.
 
 ## Known limitations
-- Straight-line distances underestimate real road distances (typically by 20–40 % in cities); supply `roads` for real
-  connectivity. There is no external routing engine.
+- Road routing depends on the public OSRM demo server unless you self-host it: it can be slow, rate-limited or down
+  (the app then falls back to straight-line distances), and OSRM is limited here to 100 locations per plan.
+- OSRM distances are averaged over both directions for the solver; travel times use vehicle speeds, not OSRM durations.
+- Straight-line distances underestimate real road distances (typically by 20–40 % in cities).
 - Traffic and weather are user-supplied multipliers, not live data, and they apply uniformly to all legs.
 - One depot; a single deadline for all stops (no per-stop time windows); no driver shift limits; undirected roads only.
 - Heuristic: good, reproducible plans, but no optimality guarantee for anything beyond tiny instances.

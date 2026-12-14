@@ -58,7 +58,7 @@ export function solveVrp({
   const rejected = [];
   const pending = [];
   for (const s of stops) {
-    if (!Number.isFinite(D[depot][s])) rejected.push({ node: s, reason: 'unreachable from depot via the supplied road network' });
+    if (!Number.isFinite(D[depot][s])) rejected.push({ node: s, reason: 'unreachable from the depot by road' });
     else if (demands[s] > maxCapacity) rejected.push({ node: s, reason: `demand ${demands[s]} exceeds the largest vehicle capacity (${maxCapacity})` });
     else pending.push(s);
   }

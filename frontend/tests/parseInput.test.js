@@ -16,7 +16,7 @@ test('sample data produces a valid payload with numeric settings', () => {
   assert.equal(payload.locations.length, sampleLocations.length);
   assert.deepEqual(payload.constraints, { deadlineHours: 2, serviceMinutes: 5 });
   assert.equal(payload.trafficFactor, 1);
-  assert.deepEqual(payload.options, { algorithm: 'local-search', objective: 'distance' });
+  assert.deepEqual(payload.options, { algorithm: 'local-search', objective: 'distance', distanceModel: 'osrm' });
 });
 
 test('invalid JSON is reported instead of throwing', () => {

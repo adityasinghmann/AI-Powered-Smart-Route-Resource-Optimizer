@@ -28,11 +28,20 @@ export default function ResultsPanel({ plan }) {
         <Stat label="Late stops" value={String(summary.lateStopCount)} />
       </dl>
 
+      {assumptions.routingFallbackReason && (
+        <div className="warning-box" role="status">
+          <strong>Road routing unavailable — used straight-line distances.</strong> {assumptions.routingFallbackReason}. The
+          public OSRM demo server is best-effort; try again shortly.
+        </div>
+      )}
+
       <p className="note">
         {assumptions.distanceNote} {assumptions.conditionsNote} Time factor ×{assumptions.timeFactor}
         {assumptions.deadlineHours != null ? ` · deadline ${formatHours(assumptions.deadlineHours)} after departure` : ' · no deadline'}.
         Heuristic solution (not guaranteed optimal) · solved in {plan.solver.elapsedMs} ms
         {plan.solver.deterministic ? '' : ' · search hit its time limit, so re-running may give a slightly different plan'}.
+        {assumptions.geometryNote && <> {assumptions.geometryNote}</>}
+        {assumptions.attribution && <> {assumptions.attribution}.</>}
       </p>
 
       {plan.unassigned.length > 0 && (
@@ -71,6 +80,9 @@ export default function ResultsPanel({ plan }) {
                 <Stat label="Back at depot" value={formatHours(route.completionHours)} />
                 <Stat label="Fuel cost" value={formatMoney(route.fuelCost)} />
                 <Stat label="Load" value={`${route.load} / ${route.vehicle.capacity} (${formatPercent(route.utilization)})`} />
+                {route.osrmDrivingHours != null && (
+                  <Stat label="OSRM drive time" value={`${formatHours(route.osrmDrivingHours)} (no traffic, no stops)`} />
+                )}
               </dl>
               <p className="depot-line muted">Depart {plan.depot.name}</p>
               {/* Numbering matches the numbered markers on the map. */}

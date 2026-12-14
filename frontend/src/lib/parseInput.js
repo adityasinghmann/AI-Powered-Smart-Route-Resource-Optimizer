@@ -57,7 +57,7 @@ export function buildPayload({ locationsText, vehiclesText, settings }) {
       constraints: { ...(deadline !== null ? { deadlineHours: deadline } : {}), serviceMinutes: service ?? 0 },
       trafficFactor: traffic,
       weatherFactor: weather,
-      options: { algorithm: settings.algorithm, objective: settings.objective }
+      options: { algorithm: settings.algorithm, objective: settings.objective, distanceModel: settings.distanceModel || 'straight-line' }
     }
   };
 }

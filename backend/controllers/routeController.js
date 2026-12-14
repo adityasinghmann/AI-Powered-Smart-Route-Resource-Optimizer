@@ -4,7 +4,7 @@ import { reevaluatePlan } from '../services/optimizerService.js';
 import { HttpError } from '../utils/httpError.js';
 
 /** Request handlers. Dependencies are injected so tests can use their own store/hub/runner. */
-export function createControllers({ store, hub, runner }) {
+export function createControllers({ store, hub, runner, routing }) {
   return {
     health(_req, res) {
       res.json({
@@ -13,7 +13,8 @@ export function createControllers({ store, hub, runner }) {
         uptimeSeconds: Math.round(process.uptime()),
         activeJobs: runner.activeJobs,
         storedRoutes: store.size,
-        eventClients: hub.clientCount
+        eventClients: hub.clientCount,
+        osrmEnabled: routing.enabled
       });
     },
 
@@ -23,7 +24,20 @@ export function createControllers({ store, hub, runner }) {
 
     async optimize(req, res) {
       const input = validateOptimizeRequest(req.body);
-      const { result, internal } = await runner.run(input);
+      runner.assertCapacity();
+      // Road distances (if requested) are fetched here, not in the worker: the solver stays pure and offline.
+      const roads = await routing.resolveDistances(input);
+      const jobInput = roads?.matrix ? { ...input, precomputedMatrix: roads.matrix } : input;
+      const { result, internal } = await runner.run(jobInput);
+      result.assumptions.distanceModelRequested = input.distanceModel;
+      if (roads?.fallbackReason) {
+        result.assumptions.routingFallbackReason = roads.fallbackReason;
+        result.assumptions.distanceNote = `Road routing (OSRM) was unavailable, so straight-line distances were used: ${roads.fallbackReason}.`;
+      }
+      if (roads?.matrix) {
+        await routing.attachRoadGeometry(result);
+        result.assumptions.attribution = 'Routing by OSRM (project-osrm.org) · road data © OpenStreetMap contributors (ODbL)';
+      }
       const plan = { id: `route-${randomUUID()}`, generatedAt: new Date().toISOString(), ...result };
       store.set(plan.id, { input, result: plan, internal });
       hub.broadcast('route-optimized', {

@@ -29,7 +29,19 @@ The original snapshot is kept separately for diffing (the project has no `.git` 
 - [x] Files copied back to the user's folder (58 files verified by checksum); 10 superseded files deleted with permission.
 - [x] Re-verified on the user's machine from a clean copy: backend 63/63, frontend 5/5, production build OK.
 
+## OSRM road routing (2026-12-14)
+- [x] `services/osrmClient.js`: `/table` + `/route`, identifying User-Agent, 1 req/s throttle, LRU+TTL cache, timeouts,
+      route chunking (≤ 100 waypoints), every failure mapped to `OsrmError`.
+- [x] `services/routingService.js`: OSRM matrix before the solve (main thread; worker stays pure), symmetrised;
+      road geometry after the solve with a per-plan request budget; fallback to straight-line (or 502 if disabled).
+- [x] `options.distanceModel: "straight-line" | "osrm"` (API default straight-line; UI default osrm); `osrm` + `roads` → 400.
+- [x] UI: "Distances" selector, fallback warning, OSRM drive time per route, OSRM attribution on the map.
+- [x] Tests: backend 74 pass (11 new, fake OSRM server, offline); frontend 5 pass; production build OK.
+
 ## Decisions
+- D10 OSRM is called by the backend only (one place to throttle/cache, User-Agent can be set, no CORS issues).
+- D11 OSRM matrix is symmetrised (mean of directions) because 2-opt/or-opt assume symmetry; travel time keeps the
+      speed-based model so traffic/weather simulation is unchanged.
 - D1 Traffic/weather scale travel *time* only; distances remain kilometres; fuel = km × cost/km.
 - D2 Depot = `depotId` if given, else the first location. Depot demand forced to 0.
 - D3 Dijkstra kept only for optional sparse road networks (`roads`); A* removed (redundant on a complete metric graph).
@@ -46,7 +58,7 @@ The original snapshot is kept separately for diffing (the project has no `.git` 
      deadline, re-optimising may reduce lateness (stated in the response).
 
 ## Test results (latest)
-- Backend `npm test`: 63 pass, 0 fail. Frontend `npm test`: 5 pass. `npm run build` OK. ESLint (one-off, recommended + react-hooks): clean.
+- Backend `npm test`: 74 pass, 0 fail (after OSRM). Frontend `npm test`: 5 pass. `npm run build` OK. ESLint (one-off, recommended + react-hooks): clean.
 - `npm audit`: 0 vulnerabilities in both packages (after lockfile-only `npm audit fix`).
 - Solver quality vs exhaustive search: TSP k=8 — ACO+LS optimal 40/40; CVRP 7 stops/3 vehicles — 18/19 feasible
   instances optimal, mean gap 0.11 %, worst 2.1 %; infeasible instances correctly reported.

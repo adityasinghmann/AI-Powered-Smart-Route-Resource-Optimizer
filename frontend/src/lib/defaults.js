@@ -22,7 +22,9 @@ export const defaultSettings = {
   trafficFactor: '1',
   weatherFactor: '1',
   algorithm: 'local-search',
-  objective: 'distance'
+  objective: 'distance',
+  // 'osrm' = real road distances and road-following routes from the public OSRM server (via the backend).
+  distanceModel: 'osrm'
 };
 
 // Must match backend validation (backend/utils/validation.js).

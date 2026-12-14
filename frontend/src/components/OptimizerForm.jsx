@@ -60,6 +60,12 @@ export default function OptimizerForm({ loading, onOptimize, onCancel }) {
             <option value="cost">Total fuel cost</option>
           </select>
         </Field>
+        <Field id="distanceModel" label="Distances" hint="OSRM = real roads">
+          <select id="distanceModel" value={settings.distanceModel} onChange={update('distanceModel')}>
+            <option value="osrm">Road network (OSRM, OpenStreetMap)</option>
+            <option value="straight-line">Straight-line (offline, instant)</option>
+          </select>
+        </Field>
         <Field id="algorithm" label="Route sequencing">
           <select id="algorithm" value={settings.algorithm} onChange={update('algorithm')}>
             <option value="local-search">Local search + LNS (default)</option>
@@ -81,7 +87,7 @@ export default function OptimizerForm({ loading, onOptimize, onCancel }) {
 
       <div className="button-row">
         <button type="submit" className="primary-button" disabled={loading} aria-busy={loading}>
-          {loading ? 'Optimizing…' : 'Optimize routes'}
+          {loading ? (settings.distanceModel === 'osrm' ? 'Routing on roads…' : 'Optimizing…') : 'Optimize routes'}
         </button>
         {loading && (
           <button type="button" className="ghost-button" onClick={onCancel}>

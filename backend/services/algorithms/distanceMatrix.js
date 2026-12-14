@@ -11,10 +11,20 @@ import { dijkstra, reconstructPath } from './dijkstra.js';
  * shortest-path lengths over that sparse graph (one Dijkstra per location ⇒ O(n·(n+E)·log n)).
  * Pairs with no connecting road are Infinity and the solver reports those stops as unreachable.
  *
+ * Mode "osrm": a precomputed n×n road-distance matrix from the OSRM routing engine (fetched on the main thread
+ * before the solve, see services/routingService.js). Map paths are filled in later from OSRM route geometry.
+ *
  * @returns {{ matrix: Float64Array[], mode: string, pathBetween(i:number, j:number): number[] }}
  */
-export function buildDistanceMatrix(locations, roads = null) {
+export function buildDistanceMatrix(locations, roads = null, precomputed = null) {
   const n = locations.length;
+  if (precomputed) {
+    if (precomputed.length !== n || precomputed.some((row) => row.length !== n)) {
+      throw new Error(`Precomputed distance matrix must be ${n}×${n}`);
+    }
+    const matrix = precomputed.map((row, i) => Float64Array.from(row, (d, j) => (i === j ? 0 : d)));
+    return { matrix, mode: 'osrm', pathBetween: (i, j) => (i === j ? [i] : [i, j]) };
+  }
   if (!roads || roads.length === 0) {
     const matrix = Array.from({ length: n }, () => new Float64Array(n));
     for (let i = 0; i < n; i += 1) {
